@@ -1,0 +1,6 @@
+{
+  "name": "VeloFrame",
+  "description": "실시간 화질 업스케일링, FPS 보간 및 모션블러 제어와 Firebase DB 자동 연동을 지원하는 영상 보정 스튜디오",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

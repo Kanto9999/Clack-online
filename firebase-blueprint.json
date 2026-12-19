@@ -1,0 +1,133 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated to the authenticated owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Auto-saved last-used enhancement, FPS, motion blur, and editor settings per user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "params": { "type": "object" },
+        "editorConfig": { "type": "object" },
+        "viewMode": { "type": "string", "enum": ["split", "side", "after", "before"] },
+        "outputFormat": { "type": "string", "enum": ["webm", "mp4"] },
+        "activePresetId": { "type": "string", "maxLength": 128 },
+        "activeSampleId": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "params", "viewMode", "outputFormat", "updatedAt"]
+    },
+    "ProcessingJob": {
+      "title": "ProcessingJob",
+      "description": "Recorded video processing result, parameter snapshot, and editor configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sourceName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "sourceType": { "type": "string", "enum": ["upload", "sample"] },
+        "sourceWidth": { "type": "number" },
+        "sourceHeight": { "type": "number" },
+        "sourceFps": { "type": "number" },
+        "targetWidth": { "type": "number" },
+        "targetHeight": { "type": "number" },
+        "targetFps": { "type": "number", "enum": [24, 30, 60, 120, 144, 240] },
+        "durationSec": { "type": "number" },
+        "outputFormat": { "type": "string", "enum": ["webm", "mp4"] },
+        "fileSizeBytes": { "type": "number" },
+        "renderTimeMs": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "draft", "failed"] },
+        "isFavorite": { "type": "boolean" },
+        "presetName": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "thumbnailUrl": { "type": "string", "maxLength": 45000 },
+        "params": { "type": "object" },
+        "editorConfig": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "title", "sourceName", "sourceType",
+        "sourceWidth", "sourceHeight", "sourceFps",
+        "targetWidth", "targetHeight", "targetFps",
+        "durationSec", "outputFormat", "fileSizeBytes", "renderTimeMs",
+        "status", "isFavorite", "params", "createdAt", "updatedAt"
+      ]
+    },
+    "EnhancementPreset": {
+      "title": "EnhancementPreset",
+      "description": "User-created private preset storing quality, FPS, motion blur, and editor effects/keyframes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["cinema", "anime", "gaming", "lowlight", "custom"] },
+        "params": { "type": "object" },
+        "editorConfig": { "type": "object" },
+        "usageCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "params", "usageCount", "createdAt", "updatedAt"]
+    },
+    "PublicPresetPack": {
+      "title": "PublicPresetPack",
+      "description": "Online community preset pack shared by authenticated users (no PII stored).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "enum": ["cinema", "anime", "gaming", "lowlight", "custom"] },
+        "isPublic": { "type": "boolean" },
+        "params": { "type": "object" },
+        "editorConfig": { "type": "object" },
+        "likesCount": { "type": "number" },
+        "downloadsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "authorName", "name", "category", "isPublic",
+        "params", "likesCount", "downloadsCount", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Owner-only user profile documents containing PII (email)."
+    },
+    "/userSettings/{userId}": {
+      "schema": { "$ref": "UserSettings" },
+      "description": "Auto-saved latest studio enhancement, FPS, motion blur, and editor settings per user."
+    },
+    "/processingJobs/{jobId}": {
+      "schema": { "$ref": "ProcessingJob" },
+      "description": "Per-user video processing results and setting snapshots for history & restore."
+    },
+    "/presets/{presetId}": {
+      "schema": { "$ref": "EnhancementPreset" },
+      "description": "Per-user private quality, FPS, motion blur, and edit effect presets."
+    },
+    "/publicPresets/{presetId}": {
+      "schema": { "$ref": "PublicPresetPack" },
+      "description": "Online community preset packs shared by signed-in users."
+    }
+  }
+}

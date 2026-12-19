@@ -1,0 +1,409 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts == request.time;
+    }
+
+    function isInRange(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidUpscaleFactor(val) {
+      return val == 1 || val == 1.5 || val == 2 || val == 4;
+    }
+
+    function isValidTargetFps(val) {
+      return val == 24 || val == 30 || val == 60 || val == 120 || val == 144 || val == 240;
+    }
+
+    function isValidViewMode(val) {
+      return val in ['split', 'side', 'after', 'before'];
+    }
+
+    function isValidOutputFormat(val) {
+      return val in ['webm', 'mp4'];
+    }
+
+    function isValidJobStatus(val) {
+      return val in ['completed', 'draft', 'failed'];
+    }
+
+    function isValidSourceType(val) {
+      return val in ['upload', 'sample'];
+    }
+
+    function isValidPresetCategory(val) {
+      return val in ['cinema', 'anime', 'gaming', 'lowlight', 'custom'];
+    }
+
+    function isValidEnhancementParams(p) {
+      return p is map &&
+        p.keys().hasAll([
+          'upscaleFactor', 'sharpen', 'denoise', 'detailRecovery', 'deblock',
+          'contrast', 'saturation', 'targetFps', 'frameBlending',
+          'motionBlurEnabled', 'motionBlurStrength', 'shutterAngle',
+          'blurSamples', 'motionSensitivity', 'edgeProtection'
+        ]) &&
+        p.keys().hasOnly([
+          'upscaleFactor', 'sharpen', 'denoise', 'detailRecovery', 'deblock',
+          'contrast', 'saturation', 'targetFps', 'frameBlending',
+          'motionBlurEnabled', 'motionBlurStrength', 'shutterAngle',
+          'blurSamples', 'motionSensitivity', 'edgeProtection'
+        ]) &&
+        isValidUpscaleFactor(p.upscaleFactor) &&
+        isInRange(p.sharpen, 0, 100) &&
+        isInRange(p.denoise, 0, 100) &&
+        isInRange(p.detailRecovery, 0, 100) &&
+        isInRange(p.deblock, 0, 100) &&
+        isInRange(p.contrast, 50, 150) &&
+        isInRange(p.saturation, 0, 200) &&
+        isValidTargetFps(p.targetFps) &&
+        p.frameBlending is bool &&
+        p.motionBlurEnabled is bool &&
+        isInRange(p.motionBlurStrength, 0, 100) &&
+        isInRange(p.shutterAngle, 0, 360) &&
+        isInRange(p.blurSamples, 1, 12) &&
+        isInRange(p.motionSensitivity, 0, 100) &&
+        isInRange(p.edgeProtection, 0, 100);
+    }
+
+    // Strict validation blueprint for optional editor effects, zoom/pan, shake, tracking & keyframes
+    function isValidEditorConfig(ec) {
+      return ec is map &&
+        ec.keys().hasAll([
+          'zoom', 'panX', 'panY', 'rotation',
+          'shakeEnabled', 'shakeIntensity', 'shakeFrequency', 'shakeRotation',
+          'trackingEnabled', 'trackingSmoothing', 'trackingZoom',
+          'trackingTargetX', 'trackingTargetY', 'keyframes'
+        ]) &&
+        ec.keys().hasOnly([
+          'zoom', 'panX', 'panY', 'rotation',
+          'shakeEnabled', 'shakeIntensity', 'shakeFrequency', 'shakeRotation',
+          'fogEnabled', 'fogIntensity', 'fogBlurCount',
+          'trackingEnabled', 'trackingSmoothing', 'trackingZoom',
+          'trackingTargetX', 'trackingTargetY', 'keyframes'
+        ]) &&
+        isInRange(ec.zoom, 1, 4) &&
+        isInRange(ec.panX, -100, 100) &&
+        isInRange(ec.panY, -100, 100) &&
+        isInRange(ec.rotation, -45, 45) &&
+        ec.shakeEnabled is bool &&
+        isInRange(ec.shakeIntensity, 0, 100) &&
+        isInRange(ec.shakeFrequency, 1, 30) &&
+        isInRange(ec.shakeRotation, 0, 20) &&
+        (!('fogEnabled' in ec) || ec.fogEnabled is bool) &&
+        (!('fogIntensity' in ec) || isInRange(ec.fogIntensity, 0, 100)) &&
+        (!('fogBlurCount' in ec) || isInRange(ec.fogBlurCount, 1, 16)) &&
+        ec.trackingEnabled is bool &&
+        isInRange(ec.trackingSmoothing, 0, 100) &&
+        isInRange(ec.trackingZoom, 1, 3) &&
+        isInRange(ec.trackingTargetX, 0, 1) &&
+        isInRange(ec.trackingTargetY, 0, 1) &&
+        ec.keyframes is list &&
+        ec.keyframes.size() <= 40 &&
+        (ec.keyframes.size() == 0 || ec.keyframes[0] is map);
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll(['ownerId', 'params', 'viewMode', 'outputFormat', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'params', 'editorConfig', 'viewMode', 'outputFormat',
+          'activePresetId', 'activeSampleId', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        isValidEnhancementParams(data.params) &&
+        (!('editorConfig' in data) || isValidEditorConfig(data.editorConfig)) &&
+        isValidViewMode(data.viewMode) &&
+        isValidOutputFormat(data.outputFormat) &&
+        (!('activePresetId' in data) || (data.activePresetId is string && data.activePresetId.size() <= 128)) &&
+        (!('activeSampleId' in data) || (data.activeSampleId is string && data.activeSampleId.size() <= 64)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProcessingJob(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'sourceName', 'sourceType',
+          'sourceWidth', 'sourceHeight', 'sourceFps',
+          'targetWidth', 'targetHeight', 'targetFps',
+          'durationSec', 'outputFormat', 'fileSizeBytes', 'renderTimeMs',
+          'status', 'isFavorite', 'params', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'sourceName', 'sourceType',
+          'sourceWidth', 'sourceHeight', 'sourceFps',
+          'targetWidth', 'targetHeight', 'targetFps',
+          'durationSec', 'outputFormat', 'fileSizeBytes', 'renderTimeMs',
+          'status', 'isFavorite', 'presetName', 'notes', 'thumbnailUrl',
+          'params', 'editorConfig', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 180 &&
+        isValidSourceType(data.sourceType) &&
+        isInRange(data.sourceWidth, 16, 15360) &&
+        isInRange(data.sourceHeight, 16, 15360) &&
+        isInRange(data.sourceFps, 1, 240) &&
+        isInRange(data.targetWidth, 16, 15360) &&
+        isInRange(data.targetHeight, 16, 15360) &&
+        isValidTargetFps(data.targetFps) &&
+        isInRange(data.durationSec, 0, 86400) &&
+        isValidOutputFormat(data.outputFormat) &&
+        isInRange(data.fileSizeBytes, 0, 100000000000) &&
+        isInRange(data.renderTimeMs, 0, 86400000) &&
+        isValidJobStatus(data.status) &&
+        data.isFavorite is bool &&
+        (!('presetName' in data) || (data.presetName is string && data.presetName.size() <= 80)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 45000)) &&
+        isValidEnhancementParams(data.params) &&
+        (!('editorConfig' in data) || isValidEditorConfig(data.editorConfig)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPreset(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'category', 'params', 'usageCount', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'name', 'description', 'category',
+          'params', 'editorConfig', 'usageCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 200)) &&
+        isValidPresetCategory(data.category) &&
+        isValidEnhancementParams(data.params) &&
+        (!('editorConfig' in data) || isValidEditorConfig(data.editorConfig)) &&
+        isInRange(data.usageCount, 0, 1000000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPublicPresetPack(data) {
+      return data.keys().hasAll([
+          'ownerId', 'authorName', 'name', 'category', 'isPublic',
+          'params', 'likesCount', 'downloadsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'authorName', 'name', 'description', 'category', 'isPublic',
+          'params', 'editorConfig', 'likesCount', 'downloadsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
+        isValidPresetCategory(data.category) &&
+        data.isPublic == true &&
+        isValidEnhancementParams(data.params) &&
+        (!('editorConfig' in data) || isValidEditorConfig(data.editorConfig)) &&
+        isInRange(data.likesCount, 0, 10000000) &&
+        isInRange(data.downloadsCount, 0, 10000000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} — Private User Profile (PII isolated to owner)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'email', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /userSettings/{userId} — Auto-saved Studio Preferences
+    // -------------------------------------------------------------------------
+    match /userSettings/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserSettings(incoming()) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserSettings(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'params', 'editorConfig', 'viewMode', 'outputFormat', 'activePresetId', 'activeSampleId', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /processingJobs/{jobId} — Video Processing History & Parameter Snapshots
+    // -------------------------------------------------------------------------
+    match /processingJobs/{jobId} {
+      allow get: if isValidId(jobId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(jobId) &&
+        isValidProcessingJob(incoming()) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isVerifiedUser() &&
+        isValidId(jobId) &&
+        isValidProcessingJob(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'title', 'notes', 'updatedAt']) ||
+          (
+            existing().status == 'draft' &&
+            incoming().status in ['completed', 'failed'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'targetWidth', 'targetHeight', 'targetFps',
+              'fileSizeBytes', 'renderTimeMs', 'outputFormat', 'thumbnailUrl', 'params', 'editorConfig', 'presetName', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser() &&
+        isValidId(jobId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /presets/{presetId} — Private Custom Presets
+    // -------------------------------------------------------------------------
+    match /presets/{presetId} {
+      allow get: if isValidId(presetId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(presetId) &&
+        isValidPreset(incoming()) &&
+        incoming().usageCount == 0 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isVerifiedUser() &&
+        isValidId(presetId) &&
+        isValidPreset(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'category', 'params', 'editorConfig', 'updatedAt']) ||
+          (
+            incoming().usageCount == existing().usageCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['usageCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser() &&
+        isValidId(presetId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /publicPresets/{presetId} — Online Community Preset Packs
+    // -------------------------------------------------------------------------
+    match /publicPresets/{presetId} {
+      allow get: if isValidId(presetId) && isSignedIn() && existing().isPublic == true;
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow create: if isVerifiedUser() &&
+        isValidId(presetId) &&
+        isValidPublicPresetPack(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().likesCount == 0 &&
+        incoming().downloadsCount == 0 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isVerifiedUser() &&
+        isValidId(presetId) &&
+        isValidPublicPresetPack(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().isPublic == existing().isPublic &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          // Owner editing pack details
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'category', 'params', 'editorConfig', 'updatedAt'])
+          ) ||
+          // Community user incrementing likes count by +1
+          (
+            incoming().likesCount == existing().likesCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+          ) ||
+          // Community user incrementing downloads/apply count by +1
+          (
+            incoming().downloadsCount == existing().downloadsCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['downloadsCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isVerifiedUser() &&
+        isValidId(presetId) &&
+        existing().ownerId == request.auth.uid;
+    }
+  }
+}
